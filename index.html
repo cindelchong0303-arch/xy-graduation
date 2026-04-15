@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>毕业刮刮乐 · 云端同步</title>
+    <style>
+        * { margin:0; padding:0; box-sizing:border-box; user-select:none; }
+        body { min-height:100vh; background: linear-gradient(145deg,#2e1e3e,#1b1228); display:flex; justify-content:center; align-items:center; font-family:system-ui,'Segoe UI',sans-serif; padding:20px; }
+        .card { background:rgba(255,255,240,0.1); backdrop-filter:blur(8px); border-radius:48px; padding:24px 20px 32px; text-align:center; box-shadow:0 20px 35px rgba(0,0,0,0.4); border:1px solid rgba(255,215,150,0.4); max-width:500px; width:100%; }
+        h1 { font-size:1.8rem; color:#ffdfa5; margin-bottom:16px; }
+        .sub { color:#edd6b0; margin-bottom:20px; font-size:0.85rem; }
+        .login-form { display:flex; flex-direction:column; gap:20px; margin-top:20px; }
+        .input-group { text-align:left; }
+        .input-group label { color:#ffdfa5; font-size:0.9rem; display:block; margin-bottom:6px; }
+        .input-group input { width:100%; padding:12px 16px; border-radius:60px; border:none; background:rgba(0,0,0,0.4); color:white; font-size:1rem; outline:none; }
+        .hint { font-size:0.7rem; color:#bcabdd; margin-top:6px; }
+        .login-btn { background:linear-gradient(135deg,#ffaa44,#ff7e22); border:none; color:white; font-weight:bold; font-size:1rem; padding:12px; border-radius:60px; cursor:pointer; }
+        .error-msg { color:#ffaa88; font-size:0.8rem; margin-top:10px; }
+        .upload-section { background:rgba(0,0,0,0.3); border-radius:32px; padding:16px; margin-bottom:20px; }
+        .upload-label { background:#ffaa44; padding:8px 20px; border-radius:60px; color:#2e1e3e; font-weight:bold; cursor:pointer; display:inline-block; }
+        input[type="file"] { display:none; }
+        .photo-preview { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin-top:16px; max-height:120px; overflow-y:auto; }
+        .preview-img { width:60px; height:60px; object-fit:cover; border-radius:12px; border:2px solid #ffdfa5; }
+        .photo-count { font-size:0.75rem; color:#ffdfa5; margin-top:8px; }
+        .storage-warning { font-size:0.7rem; color:#ffaa88; margin-top:6px; }
+        .clear-btn { background:#5a3e2e; border:none; color:#ffdfa5; font-size:0.8rem; padding:6px 16px; border-radius:60px; cursor:pointer; margin-top:8px; }
+        .canvas-container { position:relative; margin:0 auto; width:100%; max-width:360px; border-radius:28px; overflow:hidden; box-shadow:0 10px 25px rgba(0,0,0,0.5); }
+        canvas { position:absolute; top:0; left:0; display:block; width:100%; height:auto; }
+        #baseCanvas { pointer-events:none; background:#f0e2cc; }
+        #scratchCanvas { position:relative; pointer-events:auto; cursor:grab; touch-action:none; }
+        .info-panel { margin-top:20px; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
+        .remain-badge { background:#2a1c33cc; backdrop-filter:blur(4px); padding:6px 16px; border-radius:60px; color:#ffefcf; font-size:0.9rem; font-weight:bold; }
+        .next-btn, .reset-pool-btn { border:none; font-weight:bold; padding:8px 20px; border-radius:60px; cursor:pointer; }
+        .next-btn { background:linear-gradient(135deg,#ffaa44,#ff7e22); color:white; }
+        .reset-pool-btn { background:#5a3e2e; color:#ffdfa5; }
+        .tip { margin-top:16px; font-size:0.75rem; color:#bcabdd; }
+        .logout-btn { background:rgba(255,255,255,0.2); border:1px solid #ffdfa5; color:#ffdfa5; padding:6px 16px; border-radius:60px; cursor:pointer; margin-top:16px; font-size:0.8rem; }
+        .hidden { display:none; }
+        .error-box { background:#ffccaa22; border:1px solid #ffaa66; border-radius:16px; padding:12px; margin:16px 0; color:#ffddbb; font-size:0.8rem; text-align:left; }
+    </style>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+<div id="loginContainer" class="card">
+    <h1>🎓 毕业刮刮乐</h1>
+    <div class="sub">请登录</div>
+    <div class="login-form">
+        <div class="input-group"><label>用户名</label><input type="text" id="username" placeholder="QK 或 XY"></div>
+        <div class="input-group"><label>密码</label><input type="password" id="password" placeholder="输入密码"><div class="hint" id="pwdHint"></div></div>
+        <button class="login-btn" id="loginBtn">进入</button>
+        <div id="loginError" class="error-msg"></div>
+    </div>
+</div>
+<div id="appContainer" class="card hidden">
+    <div id="roleBasedUI"></div>
+    <button class="logout-btn" id="logoutBtn">退出登录</button>
+    <footer style="margin-top:20px; font-size:0.7rem; color:#bcabdd;">💌 毕业快乐 · 云端同步</footer>
+</div>
+
+<script>
+    // ==================== 用户提供的 Supabase 配置 ====================
+    const SUPABASE_URL = "https://cpmzfmquzfhlykrbuysa.supabase.co";
+    const SUPABASE_ANON_KEY = "sb_publishable_b461tvO2CNzSACB_AXkb8A_73rD7pJt";
+    // ================================================================
+
+    const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    // 全局状态
+    let currentUser = null;        // 'QK' 或 'XY'
+    let photoList = [];
+    let unusedIndices = [];
+    let appearedSet = new Set();
+    let currentPhotoIndex = -1;
+    let isDrawing = false, lastX = 0, lastY = 0, rafId = null;
+    let scratchCanvas, scratchCtx, baseCanvas, baseCtx;
+    const W = 450, H = 800;
+    const BRUSH_SIZE = 45;
+    const COATING_COLOR = "#b28b5e";
+
+    const loginContainer = document.getElementById('loginContainer');
+    const appContainer = document.getElementById('appContainer');
+    const roleBasedUI = document.getElementById('roleBasedUI');
+    const logoutBtn = document.getElementById('logoutBtn');
+    const usernameInput = document.getElementById('username');
+    const passwordInput = document.getElementById('password');
+    const loginBtn = document.getElementById('loginBtn');
+    const loginError = document.getElementById('loginError');
+    const pwdHint = document.getElementById('pwdHint');
+
+    function showToast(msg, duration=3000) {
+        let toast = document.createElement('div');
+        toast.innerText = msg;
+        toast.style.cssText = `position:fixed; bottom:30px; left:50%; transform:translateX(-50%); background:#2a1c33cc; backdrop-filter:blur(8px); color:#ffefcf; padding:8px 20px; border-radius:40px; font-size:0.8rem; z-index:1000; white-space:nowrap; max-width:90%; word-break:break-word;`;
+        document.body.appendChild(toast);
+        setTimeout(()=>toast.remove(), duration);
+    }
+
+    // ---------- 云端数据操作 ----------
+    async function ensureDataExists() {
+        // 尝试查询，如果不存在则创建默认记录
+        const { data, error } = await supabase
+            .from('scratch_data')
+            .select('id')
+            .eq('id', 1)
+            .single();
+        if (error && error.code === 'PGRST116') {
+            // 记录不存在，插入默认
+            const { error: insertError } = await supabase
+                .from('scratch_data')
+                .insert({ id: 1, photos: [], scratched_indices: [] });
+            if (insertError) {
+                console.error('初始化数据失败:', insertError);
+                showToast('数据库初始化失败，请检查表是否已创建。需要执行 SQL：CREATE TABLE scratch_data (id bigint PRIMARY KEY DEFAULT 1, photos jsonb DEFAULT \'[]\', scratched_indices bigint[] DEFAULT \'{}\'); INSERT INTO scratch_data (id, photos, scratched_indices) VALUES (1, \'[]\', \'{}\') ON CONFLICT (id) DO NOTHING;');
+                return false;
+            }
+        } else if (error) {
+            console.error('查询数据出错:', error);
+            showToast('无法连接数据库，请检查网络或 Supabase 配置');
+            return false;
+        }
+        return true;
+    }
+
+    async function loadCloudData() {
+        const { data, error } = await supabase
+            .from('scratch_data')
+            .select('photos, scratched_indices')
+            .eq('id', 1)
+            .single();
+        if (error) {
+            console.error('加载数据失败:', error);
+            showToast('加载云端数据失败: ' + (error.message || '未知错误'));
+            return false;
+        }
+        if (data) {
+            photoList = data.photos || [];
+            const scratched = data.scratched_indices || [];
+            appearedSet = new Set(scratched);
+            const total = photoList.length;
+            unusedIndices = [];
+            for (let i = 0; i < total; i++) {
+                if (!appearedSet.has(i)) unusedIndices.push(i);
+            }
+            // 打乱未刮顺序
+            for (let i = unusedIndices.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [unusedIndices[i], unusedIndices[j]] = [unusedIndices[j], unusedIndices[i]];
+            }
+            return true;
+        }
+        return false;
+    }
+
+    async function updateCloudData(photos, scratchedIndices) {
+        const { error } = await supabase
+            .from('scratch_data')
+            .upsert({ id: 1, photos: photos, scratched_indices: scratchedIndices });
+        if (error) console.error('更新云端失败:', error);
+    }
+
+    async function uploadPhotos(files) {
+        if (currentUser !== 'QK') return;
+        const newFiles = Array.from(files);
+        if (photoList.length + newFiles.length > 10) {
+            showToast(`最多10张，当前${photoList.length}张`);
+            return;
+        }
+        let uploadedUrls = [];
+        for (let file of newFiles) {
+            const fileExt = file.name.split('.').pop();
+            const fileName = `${Date.now()}_${Math.random().toString(36).substring(2)}.${fileExt}`;
+            const { error } = await supabase.storage
+                .from('photos')
+                .upload(fileName, file);
+            if (error) {
+                console.error('上传失败:', error);
+                showToast(`上传失败: ${file.name} - ${error.message}`);
+                continue;
+            }
+            const { data: { publicUrl } } = supabase.storage
+                .from('photos')
+                .getPublicUrl(fileName);
+            uploadedUrls.push(publicUrl);
+        }
+        if (uploadedUrls.length === 0) return;
+        const newPhotos = [...photoList, ...uploadedUrls];
+        photoList = newPhotos;
+        appearedSet.clear();
+        unusedIndices = [...Array(photoList.length).keys()];
+        for (let i = unusedIndices.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [unusedIndices[i], unusedIndices[j]] = [unusedIndices[j], unusedIndices[i]];
+        }
+        await updateCloudData(photoList, []);
+        showToast(`成功上传 ${uploadedUrls.length} 张照片`);
+        if (currentUser === 'QK') updateUser1Preview();
+        else if (currentUser === 'XY') {
+            if (photoList.length) {
+                currentPhotoIndex = 0;
+                drawPhotoOnBase(currentPhotoIndex);
+                resetCoating();
+                updateUser2UI();
+            } else {
+                drawPhotoOnBase(-1);
+                resetCoating();
+            }
+        }
+        const fileInput = document.getElementById('photoUpload');
+        if (fileInput) fileInput.value = '';
+    }
+
+    async function markPhotoAsScratched(index) {
+        const newScratched = Array.from(new Set([...Array.from(appearedSet), index]));
+        appearedSet.add(index);
+        await updateCloudData(photoList, newScratched);
+        unusedIndices = unusedIndices.filter(i => i !== index);
+        updateUser2UI();
+    }
+
+    async function resetScratchedPool() {
+        if (currentUser !== 'XY') return;
+        await updateCloudData(photoList, []);
+        showToast('惊喜池已重置');
+        await loadCloudData();
+        if (photoList.length) {
+            currentPhotoIndex = 0;
+            drawPhotoOnBase(currentPhotoIndex);
+            resetCoating();
+            updateUser2UI();
+        } else {
+            drawPhotoOnBase(-1);
+            resetCoating();
+        }
+    }
+
+    async function drawNewSurprise() {
+        if (photoList.length === 0) { showToast('还没有照片'); return false; }
+        if (unusedIndices.length === 0) {
+            await resetScratchedPool();
+            return false;
+        }
+        const rand = Math.floor(Math.random() * unusedIndices.length);
+        const selected = unusedIndices[rand];
+        unusedIndices.splice(rand, 1);
+        currentPhotoIndex = selected;
+        drawPhotoOnBase(currentPhotoIndex);
+        resetCoating();
+        await markPhotoAsScratched(selected);
+        showToast(`✨ 新惊喜！还剩 ${unusedIndices.length} 张`);
+        return true;
+    }
+
+    async function clearAllPhotos() {
+        if (confirm('清空所有照片？用户2进度也会重置')) {
+            const { data: files } = await supabase.storage.from('photos').list();
+            if (files) {
+                for (let file of files) {
+                    await supabase.storage.from('photos').remove([file.name]);
+                }
+            }
+            photoList = [];
+            appearedSet.clear();
+            unusedIndices = [];
+            await updateCloudData([], []);
+            if (currentUser === 'QK') updateUser1Preview();
+            else if (currentUser === 'XY') {
+                drawPhotoOnBase(-1);
+                resetCoating();
+                updateUser2UI();
+            }
+            showToast('已清空');
+        }
+    }
+
+    // ---------- 绘图函数 ----------
+    function drawPhotoOnBase(idx) {
+        if (!baseCtx) return;
+        if (idx < 0 || idx >= photoList.length) {
+            baseCtx.fillStyle = "#f3e5c9";
+            baseCtx.fillRect(0,0,W,H);
+            baseCtx.fillStyle = "#a56b2f";
+            baseCtx.font = "bold 24px system-ui";
+            baseCtx.textAlign = "center";
+            baseCtx.fillText("✨ 惊喜待揭 ✨", W/2, H/2);
+            if (photoList.length===0 && currentUser==='XY') baseCtx.fillText("等待照片上传", W/2, H/2+50);
+            return;
+        }
+        const img = new Image();
+        img.onload = () => {
+            baseCtx.clearRect(0,0,W,H);
+            const imgRatio = img.width/img.height;
+            const canvasRatio = W/H;
+            let dw,dh,dx=0,dy=0;
+            if (imgRatio > canvasRatio) {
+                dh = H;
+                dw = img.width * (H / img.height);
+                dx = (W - dw)/2;
+            } else {
+                dw = W;
+                dh = img.height * (W / img.width);
+                dy = (H - dh)/2;
+            }
+            baseCtx.drawImage(img, dx, dy, dw, dh);
+        };
+        img.onerror = () => {
+            baseCtx.fillStyle = "#e0c8a8";
+            baseCtx.fillRect(0,0,W,H);
+            baseCtx.fillStyle = "#b45f2b";
+            baseCtx.fillText("照片加载失败", W/2, H/2);
+        };
+        img.src = photoList[idx];
+    }
+
+    function drawCoating() {
+        if (!scratchCtx) return;
+        scratchCtx.fillStyle = COATING_COLOR;
+        scratchCtx.fillRect(0,0,W,H);
+        scratchCtx.fillStyle = "#dbbc8c";
+        for(let i=0;i<600;i++){ scratchCtx.beginPath(); scratchCtx.arc(Math.random()*W, Math.random()*H, Math.random()*2.2, 0, Math.PI*2); scratchCtx.fill(); }
+        scratchCtx.fillStyle = "#6e4f2a";
+        for(let i=0;i<300;i++){ scratchCtx.beginPath(); scratchCtx.arc(Math.random()*W, Math.random()*H, Math.random()*1.8, 0, Math.PI*2); scratchCtx.fill(); }
+        scratchCtx.font = `bold ${W*0.1}px "Segoe UI"`;
+        scratchCtx.fillStyle = "#FFF9E8";
+        scratchCtx.shadowBlur = 5;
+        scratchCtx.textAlign = "center";
+        scratchCtx.textBaseline = "middle";
+        scratchCtx.fillText("刮一刮", W/2, H/2-20);
+        scratchCtx.font = `${W*0.045}px "Segoe UI"`;
+        scratchCtx.fillStyle = "#fae67a";
+        scratchCtx.fillText("👇 滑动刮开 👇", W/2, H - H*0.12);
+        scratchCtx.shadowBlur = 0;
+    }
+    function resetCoating() { drawCoating(); }
+    function scratch(x,y,radius){
+        if(!scratchCtx) return;
+        scratchCtx.save();
+        scratchCtx.globalCompositeOperation = "destination-out";
+        scratchCtx.beginPath();
+        scratchCtx.arc(x,y,radius,0,Math.PI*2);
+        scratchCtx.fill();
+        scratchCtx.restore();
+    }
+    function scratchLine(x0,y0,x1,y1,radius){
+        const dist = Math.hypot(x1-x0, y1-y0);
+        if(dist<0.5){ scratch(x0,y0,radius); return; }
+        const steps = Math.max(1, Math.ceil(dist / (radius * 0.8)));
+        for(let i=0;i<=steps;i++){ const t = i/steps; const cx = x0 + (x1-x0)*t; const cy = y0 + (y1-y0)*t; scratch(cx,cy,radius); }
+    }
+    function bindScratchEvents(){
+        if(!scratchCanvas) return;
+        const getCoords = (e)=>{
+            const rect = scratchCanvas.getBoundingClientRect();
+            const scaleX = W / rect.width;
+            const scaleY = H / rect.height;
+            let cx,cy;
+            if(e.touches){ cx = e.touches[0].clientX; cy = e.touches[0].clientY; }
+            else { cx = e.clientX; cy = e.clientY; }
+            let canvasX = (cx - rect.left) * scaleX;
+            let canvasY = (cy - rect.top) * scaleY;
+            canvasX = Math.min(Math.max(0,canvasX),W);
+            canvasY = Math.min(Math.max(0,canvasY),H);
+            return {x:canvasX, y:canvasY};
+        };
+        const onStart = (e)=>{ e.preventDefault(); isDrawing=true; const {x,y}=getCoords(e); lastX=x; lastY=y; scratch(x,y,BRUSH_SIZE); };
+        const onMove = (e)=>{ if(!isDrawing) return; e.preventDefault(); if(rafId) return; rafId = requestAnimationFrame(()=>{ const {x,y}=getCoords(e); scratchLine(lastX,lastY,x,y,BRUSH_SIZE); lastX=x; lastY=y; rafId=null; }); };
+        const onEnd = (e)=>{ isDrawing=false; if(rafId){ cancelAnimationFrame(rafId); rafId=null; } e.preventDefault(); };
+        scratchCanvas.addEventListener('mousedown', onStart);
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onEnd);
+        scratchCanvas.addEventListener('touchstart', onStart, {passive:false});
+        scratchCanvas.addEventListener('touchmove', onMove, {passive:false});
+        scratchCanvas.addEventListener('touchend', onEnd);
+        scratchCanvas.addEventListener('touchcancel', onEnd);
+    }
+
+    // ---------- UI 渲染 ----------
+    function renderUser1() {
+        roleBasedUI.innerHTML = `
+            <h1>📸 照片管理</h1>
+            <div class="upload-section">
+                <label class="upload-label" for="photoUpload">📸 上传高清照片（最多10张）</label>
+                <input type="file" id="photoUpload" accept="image/jpeg,image/png,image/jpg" multiple>
+                <div class="photo-preview" id="previewContainer"></div>
+                <div class="photo-count" id="photoCount">已上传 ${photoList.length} / 10</div>
+                <div class="storage-warning">💡 照片保存到云端，所有设备同步</div>
+                <button class="clear-btn" id="clearBtn">清空所有</button>
+            </div>
+            <div class="tip">照片自动同步，用户2可在任何设备刮卡</div>
+        `;
+        updateUser1Preview();
+        const fileInput = document.getElementById('photoUpload');
+        const clearBtn = document.getElementById('clearBtn');
+        fileInput?.addEventListener('change', (e) => uploadPhotos(e.target.files));
+        clearBtn?.addEventListener('click', clearAllPhotos);
+    }
+    function updateUser1Preview() {
+        const container = document.getElementById('previewContainer');
+        const countSpan = document.getElementById('photoCount');
+        if (container) {
+            container.innerHTML = '';
+            photoList.forEach((src,i) => {
+                const img = document.createElement('img');
+                img.src = src;
+                img.className = 'preview-img';
+                img.title = `照片${i+1}`;
+                container.appendChild(img);
+            });
+        }
+        if (countSpan) countSpan.innerText = `已上传 ${photoList.length} / 10`;
+    }
+
+    function renderUser2() {
+        roleBasedUI.innerHTML = `
+            <h1>🎁 刮刮乐</h1>
+            <div class="canvas-container" style="position:relative; aspect-ratio:9/16;">
+                <canvas id="baseCanvas" width="${W}" height="${H}" style="width:100%; height:auto"></canvas>
+                <canvas id="scratchCanvas" width="${W}" height="${H}" style="width:100%; height:auto"></canvas>
+            </div>
+            <div class="info-panel">
+                <div class="remain-badge" id="remainCount">剩余: ${unusedIndices.length}</div>
+                <button class="next-btn" id="nextBtn">✨ 新惊喜</button>
+                <button class="reset-pool-btn" id="resetBtn">重置池</button>
+            </div>
+            <div class="tip">滑动刮开涂层，所有设备同步刮卡进度</div>
+        `;
+        baseCanvas = document.getElementById('baseCanvas');
+        scratchCanvas = document.getElementById('scratchCanvas');
+        baseCtx = baseCanvas.getContext('2d');
+        scratchCtx = scratchCanvas.getContext('2d');
+        bindScratchEvents();
+        document.getElementById('nextBtn')?.addEventListener('click', drawNewSurprise);
+        document.getElementById('resetBtn')?.addEventListener('click', resetScratchedPool);
+        if (photoList.length && currentPhotoIndex === -1) {
+            currentPhotoIndex = 0;
+            drawPhotoOnBase(currentPhotoIndex);
+            resetCoating();
+        } else if (!photoList.length) {
+            drawPhotoOnBase(-1);
+            resetCoating();
+        } else {
+            resetCoating();
+        }
+        updateUser2UI();
+    }
+    function updateUser2UI() {
+        const remainSpan = document.getElementById('remainCount');
+        if (remainSpan) remainSpan.innerText = `剩余: ${unusedIndices.length}`;
+    }
+
+    // ---------- 登录与实时同步 ----------
+    let realtimeChannel = null;
+    async function initAfterLogin() {
+        // 确保数据表存在并有一条记录
+        const ok = await ensureDataExists();
+        if (!ok) {
+            showToast('数据库初始化失败，请检查控制台并手动创建表');
+            return;
+        }
+        await loadCloudData();
+        if (currentUser === 'QK') {
+            renderUser1();
+        } else if (currentUser === 'XY') {
+            renderUser2();
+        }
+        // 订阅实时变化
+        if (realtimeChannel) await supabase.removeChannel(realtimeChannel);
+        realtimeChannel = supabase.channel('scratch_changes')
+            .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'scratch_data' }, async (payload) => {
+                await loadCloudData();
+                if (currentUser === 'QK') {
+                    updateUser1Preview();
+                } else if (currentUser === 'XY') {
+                    if (photoList.length && currentPhotoIndex === -1) {
+                        currentPhotoIndex = 0;
+                        drawPhotoOnBase(currentPhotoIndex);
+                        resetCoating();
+                    } else if (!photoList.length) {
+                        drawPhotoOnBase(-1);
+                        resetCoating();
+                    } else {
+                        drawPhotoOnBase(currentPhotoIndex);
+                        resetCoating();
+                    }
+                    updateUser2UI();
+                }
+            })
+            .subscribe();
+    }
+
+    function checkLogin() {
+        const user = usernameInput.value.trim();
+        const pwd = passwordInput.value.trim();
+        if (user === 'QK' && pwd === '020303') {
+            currentUser = 'QK';
+            showApp();
+        } else if (user === 'XY' && pwd === '5-2') {
+            currentUser = 'XY';
+            showApp();
+        } else {
+            loginError.innerText = '用户名或密码错误';
+        }
+    }
+    async function showApp() {
+        loginContainer.classList.add('hidden');
+        appContainer.classList.remove('hidden');
+        await initAfterLogin();
+    }
+    function logout() {
+        if (realtimeChannel) supabase.removeChannel(realtimeChannel);
+        currentUser = null;
+        loginContainer.classList.remove('hidden');
+        appContainer.classList.add('hidden');
+        usernameInput.value = '';
+        passwordInput.value = '';
+        loginError.innerText = '';
+    }
+    function updateHint() {
+        const user = usernameInput.value.trim();
+        if (user === 'QK') pwdHint.innerText = '提示：生日日期';
+        else if (user === 'XY') pwdHint.innerText = '提示：我们合住的第一个宿舍门牌';
+        else pwdHint.innerText = '';
+    }
+    usernameInput.addEventListener('input', updateHint);
+    loginBtn.addEventListener('click', checkLogin);
+    logoutBtn.addEventListener('click', logout);
+    passwordInput.addEventListener('keypress', e => { if (e.key === 'Enter') checkLogin(); });
+</script>
+</body>
+</html>

@@ -59,15 +59,16 @@
 </div>
 
 <script>
-    // ==================== 用户提供的 Supabase 配置 ====================
+    // ==================== Supabase 配置 ====================
     const SUPABASE_URL = "https://cpmzfmquzfhlykrbuysa.supabase.co";
     const SUPABASE_ANON_KEY = "sb_publishable_b461tvO2CNzSACB_AXkb8A_73rD7pJt";
-    // ================================================================
+    // =====================================================
 
-    const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    // 创建全局 Supabase 客户端（只创建一次）
+    const _supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
     // 全局状态
-    let currentUser = null;        // 'QK' 或 'XY'
+    let currentUser = null;
     let photoList = [];
     let unusedIndices = [];
     let appearedSet = new Set();
@@ -98,20 +99,18 @@
 
     // ---------- 云端数据操作 ----------
     async function ensureDataExists() {
-        // 尝试查询，如果不存在则创建默认记录
-        const { data, error } = await supabase
+        const { data, error } = await _supabase
             .from('scratch_data')
             .select('id')
             .eq('id', 1)
             .single();
         if (error && error.code === 'PGRST116') {
-            // 记录不存在，插入默认
-            const { error: insertError } = await supabase
+            const { error: insertError } = await _supabase
                 .from('scratch_data')
                 .insert({ id: 1, photos: [], scratched_indices: [] });
             if (insertError) {
                 console.error('初始化数据失败:', insertError);
-                showToast('数据库初始化失败，请检查表是否已创建。需要执行 SQL：CREATE TABLE scratch_data (id bigint PRIMARY KEY DEFAULT 1, photos jsonb DEFAULT \'[]\', scratched_indices bigint[] DEFAULT \'{}\'); INSERT INTO scratch_data (id, photos, scratched_indices) VALUES (1, \'[]\', \'{}\') ON CONFLICT (id) DO NOTHING;');
+                showToast('数据库初始化失败，请确保已创建表 scratch_data');
                 return false;
             }
         } else if (error) {
@@ -123,7 +122,7 @@
     }
 
     async function loadCloudData() {
-        const { data, error } = await supabase
+        const { data, error } = await _supabase
             .from('scratch_data')
             .select('photos, scratched_indices')
             .eq('id', 1)
@@ -142,7 +141,6 @@
             for (let i = 0; i < total; i++) {
                 if (!appearedSet.has(i)) unusedIndices.push(i);
             }
-            // 打乱未刮顺序
             for (let i = unusedIndices.length - 1; i > 0; i--) {
                 const j = Math.floor(Math.random() * (i + 1));
                 [unusedIndices[i], unusedIndices[j]] = [unusedIndices[j], unusedIndices[i]];
@@ -153,7 +151,7 @@
     }
 
     async function updateCloudData(photos, scratchedIndices) {
-        const { error } = await supabase
+        const { error } = await _supabase
             .from('scratch_data')
             .upsert({ id: 1, photos: photos, scratched_indices: scratchedIndices });
         if (error) console.error('更新云端失败:', error);
@@ -170,7 +168,7 @@
         for (let file of newFiles) {
             const fileExt = file.name.split('.').pop();
             const fileName = `${Date.now()}_${Math.random().toString(36).substring(2)}.${fileExt}`;
-            const { error } = await supabase.storage
+            const { error } = await _supabase.storage
                 .from('photos')
                 .upload(fileName, file);
             if (error) {
@@ -178,7 +176,7 @@
                 showToast(`上传失败: ${file.name} - ${error.message}`);
                 continue;
             }
-            const { data: { publicUrl } } = supabase.storage
+            const { data: { publicUrl } } = _supabase.storage
                 .from('photos')
                 .getPublicUrl(fileName);
             uploadedUrls.push(publicUrl);
@@ -253,10 +251,10 @@
 
     async function clearAllPhotos() {
         if (confirm('清空所有照片？用户2进度也会重置')) {
-            const { data: files } = await supabase.storage.from('photos').list();
+            const { data: files } = await _supabase.storage.from('photos').list();
             if (files) {
                 for (let file of files) {
-                    await supabase.storage.from('photos').remove([file.name]);
+                    await _supabase.storage.from('photos').remove([file.name]);
                 }
             }
             photoList = [];
@@ -451,21 +449,16 @@
     // ---------- 登录与实时同步 ----------
     let realtimeChannel = null;
     async function initAfterLogin() {
-        // 确保数据表存在并有一条记录
         const ok = await ensureDataExists();
-        if (!ok) {
-            showToast('数据库初始化失败，请检查控制台并手动创建表');
-            return;
-        }
+        if (!ok) return;
         await loadCloudData();
         if (currentUser === 'QK') {
             renderUser1();
         } else if (currentUser === 'XY') {
             renderUser2();
         }
-        // 订阅实时变化
-        if (realtimeChannel) await supabase.removeChannel(realtimeChannel);
-        realtimeChannel = supabase.channel('scratch_changes')
+        if (realtimeChannel) await _supabase.removeChannel(realtimeChannel);
+        realtimeChannel = _supabase.channel('scratch_changes')
             .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'scratch_data' }, async (payload) => {
                 await loadCloudData();
                 if (currentUser === 'QK') {
@@ -507,7 +500,7 @@
         await initAfterLogin();
     }
     function logout() {
-        if (realtimeChannel) supabase.removeChannel(realtimeChannel);
+        if (realtimeChannel) _supabase.removeChannel(realtimeChannel);
         currentUser = null;
         loginContainer.classList.remove('hidden');
         appContainer.classList.add('hidden');
